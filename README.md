@@ -1,10 +1,10 @@
 # TranslatorWriter
 
-TranslatorWriter: Một ứng dụng đơn giản viết bằng Rust cho phép dịch khi copy text, và khi gõ văn bản trên Windows
+TranslatorWriter: Một ứng dụng đơn giản viết bằng Rust cho phép dịch khi copy text, kéo chuột chọn vùng, và khi gõ văn bản trên Windows
 
 # Ứng dụng:
 - TranslatorWriter
-- TránlatorInput: Ứng dụng dịch trực tiếp khi gõ, nhưng chỉ hoạt động trong cửa sổ (dành cho ai ngại mở Google Dịch)
+- TranslatorInput: Ứng dụng dịch trực tiếp khi gõ, nhưng chỉ hoạt động trong cửa sổ (dành cho ai ngại mở Google Dịch)
 
 
 ## Tính năng
