@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/tw-core",
+    "crates/tw-provider",
+    "crates/tw-ui-win",
+    "crates/tw-global",
+    "crates/tw-app",
+]
+
+[workspace.package]
+version = "0.1.0"

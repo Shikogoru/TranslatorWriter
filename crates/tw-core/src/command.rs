@@ -1,0 +1,23 @@
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    InsertChar(char),
+    InsertTab,
+    Newline,
+    Backspace,
+    Delete,
+    Undo,
+    Redo,
+    MoveLeft,
+    MoveRight,
+    MoveUp,
+    MoveDown,
+    MoveHome,
+    MoveEnd,
+    SelectAll,
+    Commit(usize),
+    CommitHighlight,
+    NextCandidate,
+    PrevCandidate,
+    Dismiss,
+    ToggleMode,
+}

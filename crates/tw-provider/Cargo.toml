@@ -1,0 +1,10 @@
+[package]
+name = "tw-provider"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+live = []
+
+[dependencies]
+tw-core = { path = "../tw-core" }

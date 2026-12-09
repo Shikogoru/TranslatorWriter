@@ -1,0 +1,18 @@
+[package]
+name = "tw-app"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "tw-app"
+path = "src/main.rs"
+
+[[bin]]
+name = "tw-global"
+path = "src/bin/tw-global.rs"
+
+[dependencies]
+tw-core = { path = "../tw-core" }
+tw-provider = { path = "../tw-provider" }
+tw-ui-win = { path = "../tw-ui-win" }
+tw-global = { path = "../tw-global" }

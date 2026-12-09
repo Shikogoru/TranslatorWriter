@@ -1,0 +1,9 @@
+[package]
+name = "tw-global"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tw-core = { path = "../tw-core" }
+tw-provider = { path = "../tw-provider" }
+tw-ui-win = { path = "../tw-ui-win" }
