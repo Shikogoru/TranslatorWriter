@@ -4,7 +4,7 @@ TranslatorWriter: Một ứng dụng đơn giản viết bằng Rust cho phép d
 
 # Ứng dụng:
 - TranslatorWriter
-- TránlatorInput: Ứng dụng dịch trực tiếp khi gõ, nhưng chỉ hoạt động trong cửa sổ (dành cho ai ngại mở Google Dịch)
+- TranslatorInput: Ứng dụng dịch trực tiếp khi gõ, nhưng chỉ hoạt động trong cửa sổ (dành cho ai ngại mở Google Dịch)
 
 
 ## Tính năng
