@@ -1,9 +1,12 @@
+pub mod about;
+pub mod autostart;
 mod ffi;
 pub mod flow;
 pub mod hook;
 mod host;
 mod inject;
 pub mod mouse;
+pub mod rate_gate;
 pub mod selection;
 pub mod settings;
 mod tray;
@@ -27,6 +30,8 @@ pub struct GlobalConfig {
     pub quit_hotkey: (u32, u32),
     pub auto_on_select: bool,
     pub always_on_top: bool,
+    pub fallback_enabled: bool,
+    pub config_dir: std::path::PathBuf,
     pub persist_partner: Option<Box<dyn Fn(Language)>>,
     pub persist_settings: Option<Box<dyn Fn(SettingsSnapshot)>>,
     pub reload: Option<Box<dyn Fn() -> Option<SettingsSnapshot>>>,

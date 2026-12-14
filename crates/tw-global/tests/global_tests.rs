@@ -1,12 +1,15 @@
 use std::time::{Duration, Instant};
 
 use tw_core::{detect_language, Language};
+use tw_global::about::{about_lines, explorer_command};
+use tw_global::autostart::autostart_command;
 use tw_global::flow::{
     choose_auto_intent, choose_intent, clamp_anchor, is_same_text, resolve_action_is_replace,
     should_restore_after, Intent,
 };
 use tw_global::hook::{action_for_key, decode_key_event, encode_action, KeyAction};
 use tw_global::mouse::{decide_mouse_up, is_drag, resolve_hotkey_anchor, MouseUpAction};
+use tw_global::rate_gate::RateGate;
 use tw_global::selection::{prepare_text, SelectError, MAX_SELECTION_CHARS};
 use tw_global::settings::{format_preview, validate_settings, SettingsSnapshot};
 use tw_ui_win::Rect;
@@ -96,6 +99,9 @@ fn settings_rejects_same_my_and_partner_lang() {
         read_source: None,
         auto_on_select: true,
         always_on_top: false,
+        autostart: false,
+        fallback_enabled: false,
+        bar_font_pt: 12,
     };
     assert!(validate_settings(&invalid).is_err());
 
@@ -105,6 +111,9 @@ fn settings_rejects_same_my_and_partner_lang() {
         read_source: None,
         auto_on_select: true,
         always_on_top: true,
+        autostart: true,
+        fallback_enabled: true,
+        bar_font_pt: 14,
     };
     assert!(validate_settings(&valid).is_ok());
 
@@ -121,8 +130,44 @@ fn equal_languages_rejected() {
         read_source: None,
         auto_on_select: false,
         always_on_top: false,
+        autostart: false,
+        fallback_enabled: false,
+        bar_font_pt: 12,
     };
     assert!(validate_settings(&snap).is_err());
+}
+
+#[test]
+fn autostart_command_wraps_path_with_spaces_in_quotes() {
+    assert_eq!(
+        autostart_command(r"C:\Program Files\Translator Writer\TranslatorWriter.exe"),
+        r#""C:\Program Files\Translator Writer\TranslatorWriter.exe""#
+    );
+    assert_eq!(
+        autostart_command(r#"  "C:\My App\TranslatorWriter.exe"  "#),
+        r#""C:\My App\TranslatorWriter.exe""#
+    );
+}
+
+#[test]
+fn settings_rejects_bar_font_pt_out_of_range() {
+    let mut snap = SettingsSnapshot {
+        my_lang: Language::Vi,
+        partner_lang: Language::En,
+        read_source: None,
+        auto_on_select: true,
+        always_on_top: false,
+        autostart: false,
+        fallback_enabled: false,
+        bar_font_pt: 7,
+    };
+    assert!(validate_settings(&snap).is_err());
+    snap.bar_font_pt = 17;
+    assert!(validate_settings(&snap).is_err());
+    snap.bar_font_pt = 8;
+    assert!(validate_settings(&snap).is_ok());
+    snap.bar_font_pt = 16;
+    assert!(validate_settings(&snap).is_ok());
 }
 
 #[test]
@@ -269,5 +314,79 @@ fn cooldown_ignored() {
     assert_eq!(
         decide_mouse_up(true, true, true, true),
         MouseUpAction::Ignore
+    );
+}
+
+#[test]
+fn rate_gate_default_wait_is_60s() {
+    let t0 = Instant::now();
+    let mut gate = RateGate::new();
+    assert!(!gate.blocked(t0));
+    assert_eq!(gate.remaining_secs(t0), 0);
+
+    assert_eq!(gate.on_rate_limited(t0, None), 60);
+    assert!(gate.blocked(t0));
+    assert_eq!(gate.remaining_secs(t0), 60);
+    assert!(gate.blocked(t0 + Duration::from_secs(59)));
+    assert!(!gate.blocked(t0 + Duration::from_secs(60)));
+    assert_eq!(gate.remaining_secs(t0 + Duration::from_secs(60)), 0);
+
+    gate.on_success();
+    assert!(!gate.blocked(t0));
+    assert_eq!(gate.on_rate_limited(t0, None), 60);
+}
+
+#[test]
+fn rate_gate_clamps_retry_after_10_to_300() {
+    let t0 = Instant::now();
+    let mut low = RateGate::new();
+    assert_eq!(low.on_rate_limited(t0, Some(2)), 10);
+
+    let mut high = RateGate::new();
+    assert_eq!(high.on_rate_limited(t0, Some(999)), 300);
+}
+
+#[test]
+fn rate_gate_strikes_double_120_240_and_cap_300() {
+    let t0 = Instant::now();
+    let mut gate = RateGate::new();
+    assert_eq!(gate.on_rate_limited(t0, None), 60);
+    assert_eq!(
+        gate.on_rate_limited(t0 + Duration::from_secs(60), None),
+        120
+    );
+    assert_eq!(
+        gate.on_rate_limited(t0 + Duration::from_secs(180), None),
+        240
+    );
+    assert_eq!(
+        gate.on_rate_limited(t0 + Duration::from_secs(420), Some(100)),
+        300
+    );
+}
+
+#[test]
+fn rate_gate_remaining_decreases_over_time() {
+    let t0 = Instant::now();
+    let mut gate = RateGate::new();
+    gate.on_rate_limited(t0, Some(60));
+    assert_eq!(gate.remaining_secs(t0 + Duration::from_secs(15)), 45);
+    assert_eq!(gate.remaining_secs(t0 + Duration::from_millis(15_200)), 45);
+    assert_eq!(gate.remaining_secs(t0 + Duration::from_secs(59)), 1);
+    assert_eq!(gate.remaining_secs(t0 + Duration::from_secs(60)), 0);
+}
+
+#[test]
+fn about_lines_contains_version_and_author() {
+    let joined = about_lines().join("\n");
+    assert!(joined.contains(env!("CARGO_PKG_VERSION")));
+    assert!(joined.contains("SHIKOGORU"));
+}
+
+#[test]
+fn explorer_command_wraps_path_with_spaces_in_quotes() {
+    assert_eq!(
+        explorer_command(r"C:\Users\Test User\AppData\Roaming\TranslatorWriter"),
+        r#"explorer.exe "C:\Users\Test User\AppData\Roaming\TranslatorWriter""#
     );
 }

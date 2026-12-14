@@ -7,6 +7,7 @@ pub const MENU_READ_ID: u32 = 101;
 pub const MENU_AUTO_ID: u32 = 102;
 pub const MENU_QUIT_ID: u32 = 103;
 pub const MENU_SETTINGS_ID: u32 = 104;
+pub const MENU_ABOUT_ID: u32 = 105;
 pub const MENU_PARTNER_BASE: u32 = 200;
 
 const TRAY_ICON_ID: u32 = 1;
@@ -52,6 +53,7 @@ impl TrayIcon {
             auto_id: MENU_AUTO_ID as usize,
             partner_base_id: MENU_PARTNER_BASE as usize,
             settings_id: MENU_SETTINGS_ID as usize,
+            about_id: MENU_ABOUT_ID as usize,
             quit_id: MENU_QUIT_ID as usize,
         };
         ffi::show_tray_popup_menu(host, &spec);

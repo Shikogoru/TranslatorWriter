@@ -1,15 +1,19 @@
+mod layout;
+
 use std::ptr::null_mut;
 use std::rc::Rc;
 
 use tw_core::Language;
 
 use crate::ffi::{
-    self, Handle, BN_CLICKED, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, CBN_SELCHANGE, CBS_DROPDOWNLIST,
-    IDCANCEL, IDOK, VK_ESCAPE, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_KEYDOWN, WS_CAPTION, WS_CHILD,
-    WS_EX_TOPMOST, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    self, Handle, BN_CLICKED, CBN_SELCHANGE, IDCANCEL, IDOK, VK_ESCAPE, WM_CLOSE, WM_COMMAND,
+    WM_DESTROY, WM_KEYDOWN, WS_CAPTION, WS_EX_TOPMOST, WS_OVERLAPPED, WS_SYSMENU,
 };
 
 const SETTINGS_CLASS: &str = "TranslatorWriterSettings";
+
+pub const BAR_FONT_PT_MIN: u32 = 8;
+pub const BAR_FONT_PT_MAX: u32 = 16;
 
 const IDC_MY_LANG: usize = 1001;
 const IDC_PARTNER_LANG: usize = 1002;
@@ -19,9 +23,12 @@ const IDC_PREVIEW_READ: usize = 1005;
 const IDC_PREVIEW_REPLY: usize = 1006;
 const IDC_TOPMOST: usize = 1007;
 const IDC_WARN: usize = 1008;
+const IDC_AUTOSTART: usize = 1009;
+const IDC_FALLBACK: usize = 1010;
+const IDC_BAR_FONT_PT: usize = 1011;
 
-const BASE_WIDTH: i32 = 420;
-const BASE_HEIGHT: i32 = 290;
+const BASE_WIDTH: i32 = 460;
+const BASE_HEIGHT: i32 = 440;
 
 const LANG_OPTIONS: [(Language, &str); 5] = [
     (Language::Vi, "Tiếng Việt"),
@@ -38,6 +45,9 @@ pub struct SettingsSnapshot {
     pub read_source: Option<Language>,
     pub auto_on_select: bool,
     pub always_on_top: bool,
+    pub autostart: bool,
+    pub fallback_enabled: bool,
+    pub bar_font_pt: u32,
 }
 
 fn lang_label(lang: Language) -> &'static str {
@@ -66,6 +76,9 @@ pub fn validate_settings(snap: &SettingsSnapshot) -> Result<(), &'static str> {
     if snap.my_lang == snap.partner_lang {
         return Err("Hai ngôn ngữ phải khác nhau");
     }
+    if !(BAR_FONT_PT_MIN..=BAR_FONT_PT_MAX).contains(&snap.bar_font_pt) {
+        return Err("Cỡ chữ thanh phải từ 8 đến 16");
+    }
     Ok(())
 }
 
@@ -80,16 +93,71 @@ pub fn format_preview(
     (read, reply)
 }
 
-struct DialogControls {
+#[derive(Clone, Copy)]
+pub(super) struct UiFonts {
+    normal: Handle,
+    bold: Handle,
+    small: Handle,
+}
+
+impl UiFonts {
+    fn new(dpi: u32) -> Self {
+        Self {
+            normal: ffi::create_ui_font(dpi, 9, false),
+            bold: ffi::create_ui_font(dpi, 9, true),
+            small: ffi::create_ui_font(dpi, 8, false),
+        }
+    }
+
+    fn normal_or_default(&self) -> Handle {
+        if self.normal.is_null() {
+            ffi::default_gui_font()
+        } else {
+            self.normal
+        }
+    }
+
+    fn bold_or_default(&self) -> Handle {
+        if self.bold.is_null() {
+            self.normal_or_default()
+        } else {
+            self.bold
+        }
+    }
+
+    fn small_or_default(&self) -> Handle {
+        if self.small.is_null() {
+            self.normal_or_default()
+        } else {
+            self.small
+        }
+    }
+
+    fn destroy(&mut self) {
+        ffi::delete_gdi_object(self.normal);
+        ffi::delete_gdi_object(self.bold);
+        ffi::delete_gdi_object(self.small);
+        self.normal = null_mut();
+        self.bold = null_mut();
+        self.small = null_mut();
+    }
+}
+
+pub(super) struct DialogControls {
     my_combo: Handle,
     partner_combo: Handle,
     read_combo: Handle,
     auto_check: Handle,
     topmost_check: Handle,
+    autostart_check: Handle,
+    fallback_check: Handle,
+    bar_font_combo: Handle,
     preview_read: Handle,
     preview_reply: Handle,
     warn_label: Handle,
+    initial_fallback: bool,
     icons: (Handle, Handle),
+    fonts: UiFonts,
 }
 
 impl DialogControls {
@@ -97,17 +165,22 @@ impl DialogControls {
         let my_idx = ffi::combo_get_cur_sel(self.my_combo).unwrap_or(0);
         let partner_idx = ffi::combo_get_cur_sel(self.partner_combo).unwrap_or(4);
         let read_idx = ffi::combo_get_cur_sel(self.read_combo).unwrap_or(0);
+        let pt_idx = ffi::combo_get_cur_sel(self.bar_font_combo).unwrap_or(4);
         let read_source = if read_idx == 0 {
             None
         } else {
             Some(index_to_lang(read_idx - 1))
         };
+        let bar_font_pt = (BAR_FONT_PT_MIN + pt_idx as u32).clamp(BAR_FONT_PT_MIN, BAR_FONT_PT_MAX);
         SettingsSnapshot {
             my_lang: index_to_lang(my_idx),
             partner_lang: index_to_lang(partner_idx),
             read_source,
             auto_on_select: ffi::button_get_check(self.auto_check),
             always_on_top: ffi::button_get_check(self.topmost_check),
+            autostart: ffi::button_get_check(self.autostart_check),
+            fallback_enabled: ffi::button_get_check(self.fallback_check),
+            bar_font_pt,
         }
     }
 
@@ -126,187 +199,22 @@ impl DialogControls {
         crate::emit_log(
             log,
             &format!(
-                "settings change my_idx={my_idx} partner_idx={partner_idx} read_idx={read_idx}"
+                "settings change my_idx={my_idx} partner_idx={partner_idx} read_idx={read_idx} bar_pt={}",
+                snap.bar_font_pt
             ),
         );
         if let Err(msg) = validate_settings(&snap) {
             ffi::set_window_text(self.warn_label, msg);
             return;
         }
-        ffi::set_window_text(self.warn_label, "");
+        let warn = if snap.fallback_enabled != self.initial_fallback {
+            "Có hiệu lực sau khi khởi động lại"
+        } else {
+            ""
+        };
+        ffi::set_window_text(self.warn_label, warn);
         on_apply(snap);
     }
-}
-
-fn scale(v: i32, dpi: u32) -> i32 {
-    (v * dpi as i32 + 48) / 96
-}
-
-#[derive(Clone, Copy)]
-struct UiCtx {
-    parent: Handle,
-    font: Handle,
-    dpi: u32,
-}
-
-fn add_label(ctx: UiCtx, text: &str, rect: (i32, i32, i32, i32), id: usize) -> Result<Handle, u32> {
-    let (x, y, w, h) = rect;
-    let ctrl = ffi::create_win_ex(
-        0,
-        "STATIC",
-        text,
-        WS_CHILD | WS_VISIBLE,
-        (
-            scale(x, ctx.dpi),
-            scale(y, ctx.dpi),
-            scale(w, ctx.dpi),
-            scale(h, ctx.dpi),
-        ),
-        ctx.parent,
-        id,
-    )?;
-    ffi::set_control_font(ctrl, ctx.font);
-    Ok(ctrl)
-}
-
-fn add_combo(
-    ctx: UiCtx,
-    y: i32,
-    h: i32,
-    id: usize,
-    include_auto: bool,
-    selected: usize,
-) -> Result<Handle, u32> {
-    let ctrl = ffi::create_win_ex(
-        0,
-        "COMBOBOX",
-        "",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL,
-        (
-            scale(250, ctx.dpi),
-            scale(y, ctx.dpi),
-            scale(142, ctx.dpi),
-            scale(h, ctx.dpi),
-        ),
-        ctx.parent,
-        id,
-    )?;
-    ffi::set_control_font(ctrl, ctx.font);
-    if include_auto {
-        ffi::combo_add_string(ctrl, "Tự nhận");
-    }
-    for &(_, label) in &LANG_OPTIONS {
-        ffi::combo_add_string(ctrl, label);
-    }
-    ffi::combo_set_cur_sel(ctrl, selected);
-    Ok(ctrl)
-}
-
-fn build_controls(
-    hwnd: Handle,
-    dpi: u32,
-    initial: &SettingsSnapshot,
-    icons: (Handle, Handle),
-) -> Result<DialogControls, u32> {
-    let ctx = UiCtx {
-        parent: hwnd,
-        font: ffi::default_gui_font(),
-        dpi,
-    };
-    let _ = add_label(ctx, "Ngôn ngữ của tôi:", (16, 13, 228, 20), 0)?;
-    let my_combo = add_combo(
-        ctx,
-        10,
-        180,
-        IDC_MY_LANG,
-        false,
-        lang_index(initial.my_lang),
-    )?;
-    let _ = add_label(
-        ctx,
-        "Ngôn ngữ đối phương (đích khi trả lời)",
-        (16, 43, 228, 20),
-        0,
-    )?;
-    let partner_combo = add_combo(
-        ctx,
-        40,
-        180,
-        IDC_PARTNER_LANG,
-        false,
-        lang_index(initial.partner_lang),
-    )?;
-    let _ = add_label(ctx, "Nguồn khi đọc (chỉ chiều đọc)", (16, 73, 228, 20), 0)?;
-    let read_sel = initial.read_source.map_or(0, |lang| lang_index(lang) + 1);
-    let read_combo = add_combo(ctx, 70, 200, IDC_READ_SOURCE, true, read_sel)?;
-
-    let auto_check = ffi::create_win_ex(
-        0,
-        "BUTTON",
-        "Tự động dịch khi bôi đen",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
-        (
-            scale(16, dpi),
-            scale(102, dpi),
-            scale(372, dpi),
-            scale(19, dpi),
-        ),
-        hwnd,
-        IDC_AUTO,
-    )?;
-    ffi::set_control_font(auto_check, ctx.font);
-    ffi::button_set_check(auto_check, initial.auto_on_select);
-
-    let topmost_check = ffi::create_win_ex(
-        0,
-        "BUTTON",
-        "Luôn nổi trên cùng",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
-        (
-            scale(16, dpi),
-            scale(125, dpi),
-            scale(372, dpi),
-            scale(19, dpi),
-        ),
-        hwnd,
-        IDC_TOPMOST,
-    )?;
-    ffi::set_control_font(topmost_check, ctx.font);
-    ffi::button_set_check(topmost_check, initial.always_on_top);
-
-    let (read_text, reply_text) =
-        format_preview(initial.my_lang, initial.partner_lang, initial.read_source);
-    let preview_read = add_label(ctx, &read_text, (16, 152, 372, 17), IDC_PREVIEW_READ)?;
-    let preview_reply = add_label(ctx, &reply_text, (16, 170, 372, 17), IDC_PREVIEW_REPLY)?;
-    let warn_label = add_label(ctx, "", (16, 190, 372, 17), IDC_WARN)?;
-
-    let close_btn = ffi::create_win_ex(
-        0,
-        "BUTTON",
-        "Đóng",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
-        (
-            scale(312, dpi),
-            scale(216, dpi),
-            scale(80, dpi),
-            scale(26, dpi),
-        ),
-        hwnd,
-        IDOK as usize,
-    )?;
-    ffi::set_control_font(close_btn, ctx.font);
-
-    Ok(DialogControls {
-        my_combo,
-        partner_combo,
-        read_combo,
-        auto_check,
-        topmost_check,
-        preview_read,
-        preview_reply,
-        warn_label,
-        icons,
-    })
 }
 
 fn dispatch_settings(
@@ -328,7 +236,11 @@ fn dispatch_settings(
                 controls.commit_live(on_apply, log);
                 return Some(0);
             }
-            if cmd_id == IDC_AUTO && notify == BN_CLICKED {
+            if cmd_id == IDC_BAR_FONT_PT && notify == CBN_SELCHANGE {
+                controls.commit_live(on_apply, log);
+                return Some(0);
+            }
+            if matches!(cmd_id, IDC_AUTO | IDC_AUTOSTART | IDC_FALLBACK) && notify == BN_CLICKED {
                 controls.commit_live(on_apply, log);
                 return Some(0);
             }
@@ -354,6 +266,8 @@ fn dispatch_settings(
         WM_DESTROY => {
             ffi::destroy_icon(controls.icons.0);
             ffi::destroy_icon(controls.icons.1);
+            let mut fonts = controls.fonts;
+            fonts.destroy();
             ffi::set_active_settings_hwnd(null_mut());
             ffi::set_settings_handler(None);
             Some(0)
@@ -375,12 +289,13 @@ pub(crate) fn open_dialog(
         ffi::set_focus(existing);
         return;
     }
-    if ffi::register_window_class(SETTINGS_CLASS, true).is_err() {
+    if let Err(code) = ffi::register_window_class(SETTINGS_CLASS, true) {
+        crate::emit_log(log, &format!("settings register class failed code={code}"));
         return;
     }
     let dpi = ffi::get_dpi_for_system();
-    let width = scale(BASE_WIDTH, dpi);
-    let height = scale(BASE_HEIGHT, dpi);
+    let width = layout::scale(BASE_WIDTH, dpi);
+    let height = layout::scale(BASE_HEIGHT, dpi);
     let pt = ffi::get_cursor_pos();
     let work = ffi::monitor_work_area(pt.0, pt.1);
     let x = work.left + ((work.right - work.left - width) / 2).max(0);
@@ -391,24 +306,34 @@ pub(crate) fn open_dialog(
     } else {
         0
     };
-    let Ok(hwnd) = ffi::create_win_ex(
+    let hwnd = match ffi::create_win_ex(
         ex_style,
         SETTINGS_CLASS,
-        "Cài đặt ngôn ngữ — TranslatorWriter",
+        "Cài đặt — TranslatorWriter",
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
         (x, y, width, height),
         owner,
         0,
-    ) else {
-        return;
+    ) {
+        Ok(h) => h,
+        Err(code) => {
+            crate::emit_log(log, &format!("settings create window failed code={code}"));
+            return;
+        }
     };
     let icons = ffi::apply_window_icon(hwnd);
+    let mut fonts = UiFonts::new(dpi);
 
-    let Ok(controls) = build_controls(hwnd, dpi, &initial, icons) else {
-        ffi::destroy_icon(icons.0);
-        ffi::destroy_icon(icons.1);
-        ffi::destroy_window(hwnd);
-        return;
+    let controls = match layout::build_controls(hwnd, dpi, &initial, icons, fonts) {
+        Ok(c) => c,
+        Err(code) => {
+            crate::emit_log(log, &format!("settings build controls failed code={code}"));
+            fonts.destroy();
+            ffi::destroy_icon(icons.0);
+            ffi::destroy_icon(icons.1);
+            ffi::destroy_window(hwnd);
+            return;
+        }
     };
 
     let controls = Rc::new(controls);

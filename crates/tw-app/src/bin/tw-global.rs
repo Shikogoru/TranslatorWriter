@@ -42,6 +42,17 @@ fn main() {
         log_warn!("config: {warn}");
     }
 
+    let config_dir = cfg_path
+        .as_deref()
+        .and_then(|p| p.parent())
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| {
+            std::env::var_os("APPDATA")
+                .filter(|v| !v.is_empty())
+                .map(|base| std::path::PathBuf::from(base).join("TranslatorWriter"))
+                .unwrap_or_else(|| std::path::PathBuf::from("."))
+        });
+
     let stamp = Rc::new(Cell::new(
         cfg_path
             .as_deref()
@@ -73,6 +84,8 @@ fn main() {
                 snap.read_source,
                 snap.auto_on_select,
                 snap.always_on_top,
+                snap.fallback_enabled,
+                snap.bar_font_pt,
             ) {
                 log_warn!("config save settings failed: {err}");
             } else {
@@ -112,6 +125,9 @@ fn main() {
                     read_source: reloaded.read_source,
                     auto_on_select: reloaded.auto_on_select,
                     always_on_top: reloaded.always_on_top,
+                    autostart: tw_global::autostart::is_enabled(),
+                    fallback_enabled: reloaded.fallback_enabled,
+                    bar_font_pt: reloaded.bar_font_pt,
                 }),
                 Err(err) => {
                     log_warn!("config reload failed: {err}");
@@ -131,6 +147,8 @@ fn main() {
         quit_hotkey,
         auto_on_select: cfg.auto_on_select,
         always_on_top: cfg.always_on_top,
+        fallback_enabled,
+        config_dir,
         persist_partner,
         persist_settings,
         reload,

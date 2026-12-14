@@ -68,3 +68,10 @@ fn empty_text_and_empty_line_layout() {
     assert_eq!(caret_point(&with_blank, 2), (0, 16, 16));
     assert_eq!(hit_test(&with_blank, 5, 20), 2);
 }
+
+#[test]
+fn help_text_contains_tab_and_global_hotkey() {
+    let text = tw_ui_win::help_text();
+    assert!(text.contains("Tab"));
+    assert!(text.contains("Ctrl+Alt+Space"));
+}

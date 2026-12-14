@@ -88,7 +88,9 @@ extern "system" {
 thread_local! {
     static HOST_HANDLER: RefCell<Option<HostMsgHandler>> = RefCell::new(None);
     static SETTINGS_HANDLER: RefCell<Option<HostMsgHandler>> = RefCell::new(None);
+    static ABOUT_HANDLER: RefCell<Option<HostMsgHandler>> = RefCell::new(None);
     static SETTINGS_HWND: Cell<Handle> = const { Cell::new(null_mut()) };
+    static ABOUT_HWND: Cell<Handle> = const { Cell::new(null_mut()) };
 }
 
 fn dispatch_wnd_proc(
@@ -115,12 +117,20 @@ extern "system" fn raw_settings_wnd_proc(h: Handle, m: u32, w: usize, l: isize) 
     dispatch_wnd_proc(&SETTINGS_HANDLER, h, m, w, l)
 }
 
+extern "system" fn raw_about_wnd_proc(h: Handle, m: u32, w: usize, l: isize) -> isize {
+    dispatch_wnd_proc(&ABOUT_HANDLER, h, m, w, l)
+}
+
 pub fn set_host_handler(handler: Option<HostMsgHandler>) {
     HOST_HANDLER.with(|cell| *cell.borrow_mut() = handler);
 }
 
 pub fn set_settings_handler(handler: Option<HostMsgHandler>) {
     SETTINGS_HANDLER.with(|cell| *cell.borrow_mut() = handler);
+}
+
+pub fn set_about_handler(handler: Option<HostMsgHandler>) {
+    ABOUT_HANDLER.with(|cell| *cell.borrow_mut() = handler);
 }
 
 pub fn set_active_settings_hwnd(hwnd: Handle) {
@@ -131,16 +141,36 @@ pub fn active_settings_hwnd() -> Handle {
     SETTINGS_HWND.with(Cell::get)
 }
 
+pub fn set_active_about_hwnd(hwnd: Handle) {
+    ABOUT_HWND.with(|cell| cell.set(hwnd));
+}
+
+pub fn active_about_hwnd() -> Handle {
+    ABOUT_HWND.with(Cell::get)
+}
+
 pub fn register_window_class(name: &str, is_settings: bool) -> Result<(), u32> {
-    let class_w = to_wide(name);
     let wnd_proc = if is_settings {
         raw_settings_wnd_proc
     } else {
         raw_host_wnd_proc
     };
+    register_class_with_proc(name, wnd_proc, is_settings)
+}
+
+pub fn register_about_class(name: &str) -> Result<(), u32> {
+    register_class_with_proc(name, raw_about_wnd_proc, true)
+}
+
+fn register_class_with_proc(
+    name: &str,
+    wnd_proc: extern "system" fn(Handle, u32, usize, isize) -> isize,
+    with_dialog_defaults: bool,
+) -> Result<(), u32> {
+    let class_w = to_wide(name);
     // SAFETY: Đăng ký WndClassW với wnd_proc hợp lệ trên module hiện tại.
     let atom = unsafe {
-        let opt = |v: Handle| if is_settings { v } else { null_mut() };
+        let opt = |v: Handle| if with_dialog_defaults { v } else { null_mut() };
         let wc = WndClassW {
             style: 0,
             wnd_proc,
@@ -159,7 +189,7 @@ pub fn register_window_class(name: &str, is_settings: bool) -> Result<(), u32> {
         return Ok(());
     }
     let err = last_error();
-    if is_settings && err == ERROR_CLASS_ALREADY_EXISTS {
+    if with_dialog_defaults && err == ERROR_CLASS_ALREADY_EXISTS {
         Ok(())
     } else {
         Err(err)
@@ -207,12 +237,16 @@ pub fn destroy_window(hwnd: Handle) {
 }
 
 pub fn run_message_loop() {
-    // SAFETY: Vòng lặp Win32 chuẩn; ưu tiên IsDialogMessageW khi hộp thoại Cài đặt đang mở.
+    // SAFETY: Vòng lặp Win32 chuẩn; ưu tiên IsDialogMessageW cho hộp thoại đang mở.
     unsafe {
         let mut msg: Msg = std::mem::zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
             let dlg = SETTINGS_HWND.with(Cell::get);
             if !dlg.is_null() && IsWindow(dlg) != 0 && IsDialogMessageW(dlg, &msg) != 0 {
+                continue;
+            }
+            let about = ABOUT_HWND.with(Cell::get);
+            if !about.is_null() && IsWindow(about) != 0 && IsDialogMessageW(about, &msg) != 0 {
                 continue;
             }
             TranslateMessage(&msg);

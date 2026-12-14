@@ -7,7 +7,7 @@ use crate::ffi::{self, Handle};
 pub const WM_MOUSE_DOWN: u32 = ffi::WM_APP + 31;
 pub const WM_MOUSE_UP: u32 = ffi::WM_APP + 32;
 pub const DRAG_THRESHOLD_PX: i32 = 8;
-pub const AUTO_COOLDOWN_MS: u64 = 600;
+pub const AUTO_COOLDOWN_MS: u64 = 1_500;
 pub const ANCHOR_RECENT_MS: u64 = 3_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

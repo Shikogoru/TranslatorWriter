@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "tw-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "tw-core",
  "tw-global",
@@ -14,11 +14,11 @@ dependencies = [
 
 [[package]]
 name = "tw-core"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "tw-global"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "tw-core",
  "tw-provider",
@@ -27,14 +27,14 @@ dependencies = [
 
 [[package]]
 name = "tw-provider"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "tw-core",
 ]
 
 [[package]]
 name = "tw-ui-win"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "tw-core",
 ]

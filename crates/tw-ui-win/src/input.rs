@@ -5,10 +5,11 @@ use tw_core::{Command, Effect, KeyCode, KeyEvent, Language, LanguagePair};
 use crate::ffi::{
     append_menu_item, append_submenu, check_menu_item, create_menu_bar, create_popup_menu,
     destroy_menu, draw_menu_bar, get_clipboard_text, invalidate_rect, is_key_down, register_hotkey,
-    release_capture, set_clipboard_text, set_focus, set_menu, Hmenu, Hwnd, MOD_ALT, MOD_CONTROL,
-    VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_MENU,
-    VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+    release_capture, set_clipboard_text, set_focus, set_menu, show_info_box, Hmenu, Hwnd, MOD_ALT,
+    MOD_CONTROL, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT,
+    VK_MENU, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
+use crate::help::help_text;
 use crate::render::{clamp_scroll, PADDING_X, PADDING_Y};
 use crate::text_layout::hit_test;
 use crate::window::WindowState;
@@ -17,6 +18,8 @@ pub const HOTKEY_ID: i32 = 1;
 const MENU_SOURCE_BASE: u32 = 100;
 const MENU_TARGET_BASE: u32 = 200;
 const MENU_SWAP_ID: u32 = 300;
+const MENU_HELP_SHORTCUTS: u32 = 400;
+const MENU_HELP_ABOUT: u32 = 401;
 const MENU_LANGS: [(Language, &str); 5] = [
     (Language::Vi, "Việt (vi)"),
     (Language::En, "Anh (en)"),
@@ -113,7 +116,23 @@ pub fn build_language_menu(hwnd: Hwnd, pair: LanguagePair) -> Option<Hmenu> {
         destroy_menu(bar);
         return None;
     }
-    if !append_menu_item(bar, MENU_SWAP_ID, "Đảo chiều") || !set_menu(hwnd, bar) {
+    if !append_menu_item(bar, MENU_SWAP_ID, "Đảo chiều") {
+        destroy_menu(bar);
+        return None;
+    }
+    let Some(help_pop) = create_popup_menu() else {
+        destroy_menu(bar);
+        return None;
+    };
+    if !append_menu_item(help_pop, MENU_HELP_SHORTCUTS, "Phím tắt…")
+        || !append_menu_item(help_pop, MENU_HELP_ABOUT, "Giới thiệu TranslatorInput")
+        || !append_submenu(bar, help_pop, "Trợ giúp")
+    {
+        destroy_menu(help_pop);
+        destroy_menu(bar);
+        return None;
+    }
+    if !set_menu(hwnd, bar) {
         destroy_menu(bar);
         return None;
     }
@@ -131,6 +150,23 @@ fn sync_menu_checks(menu: Hmenu, pair: LanguagePair) {
 }
 
 pub fn handle_menu_command(state: &mut WindowState, hwnd: Hwnd, cmd_id: u32) -> bool {
+    if cmd_id == MENU_HELP_SHORTCUTS {
+        show_info_box(hwnd, "TranslatorInput — Phím tắt", &help_text());
+        invalidate_rect(hwnd, None);
+        return true;
+    }
+    if cmd_id == MENU_HELP_ABOUT {
+        show_info_box(
+            hwnd,
+            "TranslatorInput",
+            &format!(
+                "TranslatorInput — editor phụ của TranslatorWriter\nPhiên bản {}",
+                env!("CARGO_PKG_VERSION")
+            ),
+        );
+        invalidate_rect(hwnd, None);
+        return true;
+    }
     let cur = state.session.pair();
     let effects = match cmd_id {
         100..=104 => {

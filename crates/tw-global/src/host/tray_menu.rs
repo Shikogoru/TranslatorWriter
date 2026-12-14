@@ -7,7 +7,8 @@ use crate::emit_log;
 use crate::ffi::{destroy_window, Handle, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_RBUTTONUP};
 use crate::flow::Intent;
 use crate::tray::{
-    partner_from_cmd, TrayIcon, MENU_AUTO_ID, MENU_QUIT_ID, MENU_READ_ID, MENU_SETTINGS_ID,
+    partner_from_cmd, TrayIcon, MENU_ABOUT_ID, MENU_AUTO_ID, MENU_QUIT_ID, MENU_READ_ID,
+    MENU_SETTINGS_ID,
 };
 
 pub(super) fn handle_tray_icon(
@@ -47,7 +48,7 @@ pub(super) fn handle_tray_command(
     }
     match cmd_id {
         MENU_READ_ID => {
-            st.start_with_cursor(hwnd, Intent::Read);
+            st.start_with_cursor(hwnd, Intent::Ask);
             Some(0)
         }
         MENU_AUTO_ID => {
@@ -61,6 +62,13 @@ pub(super) fn handle_tray_command(
             let log = st.log;
             drop(st);
             open_settings_dialog(shared, hwnd, snap, log);
+            Some(0)
+        }
+        MENU_ABOUT_ID => {
+            let dir = st.config_dir.clone();
+            let log = st.log;
+            drop(st);
+            crate::about::open_dialog(hwnd, dir, log);
             Some(0)
         }
         MENU_QUIT_ID => {

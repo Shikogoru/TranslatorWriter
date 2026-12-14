@@ -168,6 +168,7 @@ pub struct TrayMenuSpec {
     pub auto_id: usize,
     pub partner_base_id: usize,
     pub settings_id: usize,
+    pub about_id: usize,
     pub quit_id: usize,
 }
 
@@ -179,11 +180,12 @@ pub fn show_tray_popup_menu(hwnd: Handle, spec: &TrayMenuSpec) {
             return;
         }
         let sub = CreatePopupMenu();
-        let lbl_read = to_wide("Đọc vùng chọn");
+        let lbl_read = to_wide("Dịch vùng chọn\tCtrl+Alt+Space");
         let lbl_auto = to_wide("Tự động khi bôi đen");
         let lbl_partner = to_wide("Ngôn ngữ đối phương");
         let lbl_settings = to_wide("Cài đặt…");
-        let lbl_quit = to_wide("Thoát");
+        let lbl_about = to_wide("Giới thiệu…");
+        let lbl_quit = to_wide("Thoát\tCtrl+Alt+Q");
         let partner_labels = [
             "Việt (vi)",
             "Anh (en)",
@@ -214,7 +216,9 @@ pub fn show_tray_popup_menu(hwnd: Handle, spec: &TrayMenuSpec) {
                 DestroyMenu(sub);
             }
         }
+        AppendMenuW(menu, MF_SEPARATOR, 0, null());
         AppendMenuW(menu, MF_STRING, spec.settings_id, lbl_settings.as_ptr());
+        AppendMenuW(menu, MF_STRING, spec.about_id, lbl_about.as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         AppendMenuW(menu, MF_STRING, spec.quit_id, lbl_quit.as_ptr());
 

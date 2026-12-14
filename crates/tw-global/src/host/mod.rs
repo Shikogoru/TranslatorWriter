@@ -13,8 +13,8 @@ use tw_ui_win::Hwnd;
 
 use crate::ffi::{
     self, create_win_ex, destroy_window, find_own_window_rect, kill_timer, post_quit,
-    register_hotkey, register_window_class, run_message_loop, set_host_handler, set_timer,
-    unregister_hotkey, Handle, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_HOTKEY, WM_TIMER, WS_POPUP,
+    register_hotkey, register_window_class, run_message_loop, set_host_handler, set_timer, Handle,
+    WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_HOTKEY, WM_TIMER, WS_POPUP,
 };
 use crate::flow::{
     Flow, Intent, HIDE_BAR_TIMER_ID, POLL_CLIP_TIMER_ID, POLL_WORKER_TIMER_ID,
@@ -25,6 +25,7 @@ use crate::mouse::{
     decide_mouse_up, decode_point, is_drag, point_in_rect, resolve_hotkey_anchor, MouseHook,
     MouseUpAction, AUTO_COOLDOWN_MS, WM_MOUSE_DOWN, WM_MOUSE_UP,
 };
+use crate::rate_gate::RateGate;
 use crate::settings::{self, SettingsSnapshot};
 use crate::tray::{TrayIcon, WM_TRAY_ICON};
 use crate::{emit_log, GlobalConfig};
@@ -36,7 +37,7 @@ const FALLBACK_READ_HOTKEY: (u32, u32) = (0x0007, b'T' as u32);
 const RELOAD_CONFIG_TIMER_ID: usize = 9;
 const RELOAD_CONFIG_INTERVAL_MS: u32 = 2_000;
 const AUTO_DRAG_TIMER_ID: usize = 10;
-const AUTO_DRAG_DELAY_MS: u32 = 150;
+const AUTO_DRAG_DELAY_MS: u32 = 250;
 
 pub(super) struct HostState {
     pub(super) flow: Flow,
@@ -46,10 +47,15 @@ pub(super) struct HostState {
     pub(super) tray: TrayIcon,
     pub(super) auto_on_select: bool,
     pub(super) always_on_top: bool,
+    pub(super) autostart: bool,
+    pub(super) fallback_enabled: bool,
     pub(super) last_down: Option<(i32, i32)>,
     pub(super) last_up: Option<(i32, i32, Instant)>,
     pub(super) last_capture_at: Option<Instant>,
     pub(super) pending_auto_anchor: Option<(i32, i32)>,
+    pub(super) rate_gate: RateGate,
+    pub(super) last_rate_notice: Option<Instant>,
+    pub(super) config_dir: std::path::PathBuf,
     pub(super) persist_settings: Option<Box<dyn Fn(SettingsSnapshot)>>,
     pub(super) reload: Option<Box<dyn Fn() -> Option<SettingsSnapshot>>>,
     pub(super) tx: Option<Sender<TranslationRequest>>,
@@ -62,54 +68,7 @@ pub(super) struct HostState {
     pub(super) log: Option<fn(&str)>,
 }
 
-fn format_hotkey(mods: u32, vk: u32) -> String {
-    let mut parts: Vec<String> = [
-        (0x0002, "Ctrl"),
-        (0x0001, "Alt"),
-        (0x0004, "Shift"),
-        (0x0008, "Win"),
-    ]
-    .iter()
-    .filter(|&&(flag, _)| (mods & flag) != 0)
-    .map(|&(_, name)| name.to_string())
-    .collect();
-    let key = match vk {
-        0x20 => "Space".to_string(),
-        0x70..=0x7B => format!("F{}", vk - 0x70 + 1),
-        b if (0x30..=0x39).contains(&b) || (0x41..=0x5A).contains(&b) => {
-            char::from(b as u8).to_string()
-        }
-        other => format!("0x{other:02X}"),
-    };
-    parts.push(key);
-    parts.join("+")
-}
-
-fn register_optional_hotkey(
-    hwnd: Handle,
-    id: i32,
-    combo: (u32, u32),
-    label: &str,
-    log: Option<fn(&str)>,
-) -> bool {
-    let ok = register_hotkey(hwnd, id, combo.0, combo.1).is_ok();
-    emit_log(
-        log,
-        &format!(
-            "global {label} registered={ok} combo={}",
-            format_hotkey(combo.0, combo.1)
-        ),
-    );
-    ok
-}
-
-fn unregister_all(hwnd: Handle, read: bool, quit: bool) {
-    for &(id, ok) in &[(HOTKEY_READ_ID, read), (HOTKEY_QUIT_ID, quit)] {
-        if ok {
-            unregister_hotkey(hwnd, id);
-        }
-    }
-}
+use settings_bridge::{format_hotkey, register_optional_hotkey, unregister_all};
 
 impl HostState {
     fn poll_worker(&mut self, host: Handle) {
@@ -133,6 +92,9 @@ impl HostState {
                 self.in_flight = 0;
             } else {
                 self.in_flight = self.in_flight.saturating_sub(1);
+            }
+            if !self.accept_worker_result(&res.result) {
+                continue;
             }
             self.flow
                 .on_translation(host, &mut self.bar, &mut self.hook, res.epoch, res.result);
@@ -211,6 +173,11 @@ impl HostState {
             self.pending_auto_anchor = None;
             return;
         }
+        if self.rate_gate.blocked(Instant::now()) {
+            self.pending_auto_anchor = None;
+            emit_log(self.log, "auto skip rate gate");
+            return;
+        }
         let anchor = self
             .pending_auto_anchor
             .take()
@@ -244,8 +211,12 @@ impl HostState {
             self.log,
             &format!("global hotkey received id={id} fg_class={fg_class}"),
         );
-        let anchor = resolve_hotkey_anchor(self.last_up, Instant::now(), ffi::get_cursor_pos());
-        self.last_capture_at = Some(Instant::now());
+        let now = Instant::now();
+        let anchor = resolve_hotkey_anchor(self.last_up, now, ffi::get_cursor_pos());
+        if self.block_hotkey_if_rate_limited(host, anchor, now) {
+            return;
+        }
+        self.last_capture_at = Some(now);
         self.flow
             .start_capture(host, &mut self.bar, &mut self.hook, intent, anchor, false);
     }
@@ -355,6 +326,7 @@ fn dispatch_host(
             Some(0)
         }
         WM_DESTROY => {
+            crate::about::close_if_open();
             settings::close_if_open();
             s.flow.dismiss(hwnd, &mut s.bar, &mut s.hook);
             s.flow.flush_pending_restore(hwnd);
@@ -364,7 +336,13 @@ fn dispatch_host(
             kill_timer(hwnd, AUTO_DRAG_TIMER_ID);
             s.mouse.uninstall();
             s.poll_active = false;
-            unregister_all(hwnd, s.read_hotkey_registered, s.quit_hotkey_registered);
+            unregister_all(
+                hwnd,
+                &[
+                    (HOTKEY_READ_ID, s.read_hotkey_registered),
+                    (HOTKEY_QUIT_ID, s.quit_hotkey_registered),
+                ],
+            );
             drop(s.tx.take());
             post_quit(0);
             Some(0)
@@ -425,7 +403,13 @@ pub fn run(cfg: GlobalConfig) -> Result<(), String> {
     let (tx, rx) = match settings_bridge::spawn_default_worker(cfg.spawn_worker) {
         Ok(channels) => channels,
         Err(err) => {
-            unregister_all(hwnd, read_hotkey_registered, quit_hotkey_registered);
+            unregister_all(
+                hwnd,
+                &[
+                    (HOTKEY_READ_ID, read_hotkey_registered),
+                    (HOTKEY_QUIT_ID, quit_hotkey_registered),
+                ],
+            );
             destroy_window(hwnd);
             return Err(err);
         }
@@ -435,6 +419,7 @@ pub fn run(cfg: GlobalConfig) -> Result<(), String> {
     let bar = CandidateBar::new(Hwnd::from_raw(hwnd), dpi, cfg.bar_font_pt);
     let tray = TrayIcon::add(hwnd);
     let has_reload = cfg.reload.is_some();
+    let autostart = crate::autostart::is_enabled();
     let mut state = HostState {
         flow: Flow::new(
             cfg.my_lang,
@@ -450,10 +435,15 @@ pub fn run(cfg: GlobalConfig) -> Result<(), String> {
         tray,
         auto_on_select: cfg.auto_on_select,
         always_on_top: cfg.always_on_top,
+        autostart,
+        fallback_enabled: cfg.fallback_enabled,
         last_down: None,
         last_up: None,
         last_capture_at: None,
         pending_auto_anchor: None,
+        rate_gate: RateGate::new(),
+        last_rate_notice: None,
+        config_dir: cfg.config_dir,
         persist_settings: cfg.persist_settings,
         reload: cfg.reload,
         tx: Some(tx),

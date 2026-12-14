@@ -1,8 +1,11 @@
 mod clipboard;
+mod font;
 mod hooks;
 mod hotkey;
 mod input;
 mod monitor;
+mod process;
+mod registry;
 mod tray;
 mod window;
 
@@ -13,6 +16,7 @@ pub use clipboard::{
     empty_clipboard, get_clipboard_sequence_number, save_clipboard_text, set_clipboard_text,
     try_get_clipboard_text, ClipboardRead,
 };
+pub use font::{create_ui_font, delete_gdi_object};
 pub use hooks::{
     install_keyboard_hook, install_mouse_hook, uninstall_keyboard_hook, uninstall_mouse_hook,
 };
@@ -22,15 +26,19 @@ pub use monitor::{
     enable_dpi_awareness, get_cursor_pos, get_dpi_for_point, get_dpi_for_system, monitor_work_area,
     monitor_work_area_exact,
 };
+pub use process::{explorer_command, open_in_explorer};
+pub use registry::{current_exe_path, reg_delete_hkcu_value, reg_query_hkcu_sz, reg_set_hkcu_sz};
 pub use tray::{
     apply_window_icon, destroy_icon, show_tray_popup_menu, tray_add, tray_remove, TrayMenuSpec,
 };
 pub use window::{
-    active_settings_hwnd, button_get_check, button_set_check, combo_add_string, combo_get_cur_sel,
-    combo_set_cur_sel, create_win_ex, default_gui_font, destroy_window, find_own_window_rect,
-    get_class_name, get_foreground_window, is_window, kill_timer, post_quit, register_window_class,
-    run_message_loop, set_active_settings_hwnd, set_control_font, set_focus, set_foreground_window,
-    set_host_handler, set_settings_handler, set_timer, set_topmost, set_window_text, show_window,
+    active_about_hwnd, active_settings_hwnd, button_get_check, button_set_check, combo_add_string,
+    combo_get_cur_sel, combo_set_cur_sel, create_win_ex, default_gui_font, destroy_window,
+    find_own_window_rect, get_class_name, get_foreground_window, is_window, kill_timer, post_quit,
+    register_about_class, register_window_class, run_message_loop, set_about_handler,
+    set_active_about_hwnd, set_active_settings_hwnd, set_control_font, set_focus,
+    set_foreground_window, set_host_handler, set_settings_handler, set_timer, set_topmost,
+    set_window_text, show_window,
 };
 
 pub type Handle = *mut c_void;
@@ -82,6 +90,7 @@ pub const WS_CAPTION: u32 = 0x00C0_0000;
 pub const WS_SYSMENU: u32 = 0x0008_0000;
 pub const WS_POPUP: u32 = 0x8000_0000;
 pub const CBS_DROPDOWNLIST: u32 = 0x0003;
+pub const BS_PUSHBUTTON: u32 = 0x0000;
 pub const BS_DEFPUSHBUTTON: u32 = 0x0001;
 pub const BS_AUTOCHECKBOX: u32 = 0x0003;
 pub const BN_CLICKED: u16 = 0;

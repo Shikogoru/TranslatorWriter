@@ -317,6 +317,7 @@ pub fn save_partner_lang(path: &Path, lang: Language) -> std::io::Result<()> {
     save(path, &cfg)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn save_global_settings(
     path: &Path,
     my_lang: Language,
@@ -324,6 +325,8 @@ pub fn save_global_settings(
     read_source: Option<Language>,
     auto_on_select: bool,
     always_on_top: bool,
+    fallback_enabled: bool,
+    bar_font_pt: u32,
 ) -> std::io::Result<()> {
     let mut cfg = std::fs::read_to_string(path)
         .map(|raw| AppConfig::parse(&raw))
@@ -333,5 +336,7 @@ pub fn save_global_settings(
     cfg.read_source = read_source;
     cfg.auto_on_select = auto_on_select;
     cfg.always_on_top = always_on_top;
+    cfg.fallback_enabled = fallback_enabled;
+    cfg.bar_font_pt = bar_font_pt.clamp(8, 16);
     save(path, &cfg)
 }

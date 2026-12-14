@@ -112,6 +112,21 @@ impl Flow {
         }
     }
 
+    pub(crate) fn bar_font_pt(&self) -> u32 {
+        self.bar_font_pt
+    }
+
+    pub(crate) fn set_bar_font_pt(
+        &mut self,
+        bar: &mut tw_ui_win::candidate_bar::CandidateBar,
+        pt: u32,
+    ) {
+        let clamped = pt.clamp(8, 16);
+        self.bar_font_pt = clamped;
+        let (_, _, work, dpi) = bar_bridge::bar_geometry_for_anchor(ffi::get_cursor_pos());
+        self.sync_bar_dpi(bar, dpi, work);
+    }
+
     pub(crate) fn set_languages(
         &mut self,
         my: Language,

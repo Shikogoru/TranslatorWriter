@@ -13,7 +13,6 @@ pub enum KeyCode {
     Delete,
     Char,
     Digit(u8),
-    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

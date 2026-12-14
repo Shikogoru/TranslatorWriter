@@ -1,6 +1,6 @@
 # Contributing to TranslatorWriter
 
-Thanks for your interest in **TranslatorWriter** and **TranslatorInput**! This is a compact Windows tool built with **Rust + direct Win32/GDI/WinHTTP FFI and zero external crates**. Core state and text segmentation live in pure `std` modules (`tw-core`), so most behavior is verified with `cargo test --offline`.
+Thanks for your interest in **TranslatorWriter** ! This is a small Windows application built with **Rust + direct Win32/GDI/WinHTTP FFI and zero external crates**. Core state and text segmentation live in pure `std` modules (`tw-core`), so most behavior is verified with `cargo test --offline`.
 
 
 ## Ground rules  

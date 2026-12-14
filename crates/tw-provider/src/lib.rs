@@ -14,8 +14,7 @@ pub mod worker;
 
 pub use bing::BingTranslator;
 pub use cached::CachedTranslator;
-pub use error::HttpError;
 pub use fake::FakeTranslator;
-pub use fallback::{should_fallback, CircuitBreaker, FallbackTranslator};
-pub use google::{GoogleTranslator, DEFAULT_BASE_URL};
+pub use fallback::FallbackTranslator;
+pub use google::GoogleTranslator;
 pub use worker::{TranslationResult, Worker};

@@ -246,6 +246,8 @@ fn config_save_global_settings_preserves_editor_keys() {
         Some(Language::En),
         false,
         true,
+        false,
+        15,
     )
     .unwrap();
     let reloaded = AppConfig::parse(&std::fs::read_to_string(&path).unwrap());
@@ -344,4 +346,40 @@ fn config_fallback_enabled_default_false_and_roundtrip() {
     let (bad, bad_warnings) = AppConfig::parse_with_warnings("fallback_enabled=maybe\n");
     assert!(!bad.fallback_enabled);
     assert_eq!(bad_warnings.len(), 1);
+}
+
+#[test]
+fn config_save_global_settings_roundtrips_fallback_and_bar_font_and_rejects_out_of_range() {
+    let dir = std::env::temp_dir().join(format!("tw_cfg_10a_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.ini");
+    std::fs::write(&path, "source=en\ntarget=ko\nlast_file=C:\\keep.txt\n").unwrap();
+
+    save_global_settings(
+        &path,
+        Language::Vi,
+        Language::En,
+        None,
+        true,
+        true,
+        true,
+        16,
+    )
+    .unwrap();
+    let reloaded = AppConfig::parse(&std::fs::read_to_string(&path).unwrap());
+    assert!(reloaded.fallback_enabled);
+    assert_eq!(reloaded.bar_font_pt, 16);
+    assert_eq!(reloaded.source, Language::En);
+    assert_eq!(reloaded.target, Language::Ko);
+    assert_eq!(reloaded.last_file, Some(PathBuf::from(r"C:\keep.txt")));
+
+    let (low, w_low) = AppConfig::parse_with_warnings("bar_font_pt=7\n");
+    assert_eq!(low.bar_font_pt, 12);
+    assert_eq!(w_low.len(), 1);
+
+    let (high, w_high) = AppConfig::parse_with_warnings("bar_font_pt=17\n");
+    assert_eq!(high.bar_font_pt, 12);
+    assert_eq!(w_high.len(), 1);
+
+    let _ = std::fs::remove_dir_all(&dir);
 }
